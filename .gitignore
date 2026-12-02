@@ -17,3 +17,4 @@ htmlcov/
 *.db-wal
 caddy-root.crt
 e2e-artifacts/
+secrets/
