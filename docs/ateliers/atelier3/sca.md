@@ -17,7 +17,7 @@ Deux bases différentes, même résultat. `pip-audit` sert de contre-vérificati
 Dans cet ordre :
 
 1. **Exploitée ou non.** Une CVE du catalogue KEV de la CISA, ou avec un exploit public, passe en tête quel que soit son score.
-2. **EPSS.** Probabilité d'exploitation dans les 30 jours (FIRST). Au-dessus de 10 %, on corrige dans la journée. Le cours le dit : « EPSS ≠ tout, tout de suite ».
+2. **EPSS.** Probabilité d'exploitation dans les 30 jours (FIRST). Au-dessus de 10 %, on corrige dans la journée. En dessous, l'atteignabilité départage d'abord, puis l'EPSS. Le cours le dit : « EPSS ≠ tout, tout de suite ».
 3. **Atteignabilité.** Semgrep dit si notre code appelle la fonction vulnérable. Une CVE atteignable passe avant une CVE critique jamais appelée.
 4. **Production ou outillage.** Les 46 paquets des groupes `dev`, `e2e` et `load` ne sont pas dans l'image Docker (`uv sync --no-dev`), donc ils passent après.
 
@@ -30,14 +30,14 @@ Aucune vulnérabilité ouverte, donc rien à classer aujourd'hui. Pour montrer q
 | Rang | CVE | Paquet (corrigé en) | Nous | EPSS (centile) | KEV | Atteignable chez nous ? | Décision si on était exposés |
 |---|---|---|---|---|---|---|---|
 | 1 | CVE-2026-48710, en-tête `Host` non validé, `request.url.path` différent du chemin routé | starlette (1.0.1) | 1.10.0 | 74 % (99,5e) | oui, depuis le 2026-09-02 | oui : `deposits.py`, `stakes.py` et `withdrawals.py` calculent l'empreinte d'idempotence avec `request.url.path`. Atténué par `TrustedHostMiddleware`, qui rejette un `Host` hors liste | corriger dans l'heure, même atténuée |
-| 2 | CVE-2024-12797, OpenSSL embarqué dans les wheels | cryptography (44.0.1) | 50.0.2 | 1,9 % (80e) | non | non : la faille touche l'authentification TLS par clé publique brute, on ne fait pas de TLS avec cryptography | version suivante, PR Dependabot normale |
+| 2 | CVE-2025-43859, corps chunked malformé accepté (request smuggling) | h11 (0.16.0) | 0.16.0 | 0,6 % (50e) | non | oui en théorie : uvicorn s'appuie sur h11 à chaque requête. Caddy devant réécrit les requêtes | dans la semaine |
 | 3 | CVE-2024-53861, `iss` comparé par sous-chaîne | PyJWT (2.10.1) | 2.15.1 | 0,8 % (59e) | non | atteignable, peu exploitable : `security/tokens.py` passe `issuer` à `jwt.decode`, mais il faut déjà un jeton signé avec notre secret | dans la semaine |
-| 4 | CVE-2026-48526, clé publique JWK acceptée comme secret HMAC | PyJWT (2.13.0) | 2.15.1 | 0,4 % (39e) | non | non : on signe en HS256 avec un secret, sans `PyJWK` ni `PyJWKClient` | PR Dependabot normale |
-| 5 | CVE-2026-54283, limites de `request.form()` ignorées en `x-www-form-urlencoded` | starlette (1.3.1) | 1.10.0 | 0,4 % (38e) | non | non : l'API ne lit que du JSON, aucun `Form` | PR Dependabot normale |
-| 6 | CVE-2025-43859, corps chunked malformé accepté (request smuggling) | h11 (0.16.0) | 0.16.0 | 0,6 % (50e) | non | oui en théorie : uvicorn s'appuie sur h11. Caddy devant réécrit les requêtes | dans la semaine |
+| 4 | CVE-2024-12797, OpenSSL embarqué dans les wheels | cryptography (44.0.1) | 50.0.2 | 1,9 % (80e) | non | non : la faille touche l'authentification TLS par clé publique brute, on ne fait pas de TLS avec cryptography | version suivante, PR Dependabot normale |
+| 5 | CVE-2026-48526, clé publique JWK acceptée comme secret HMAC | PyJWT (2.13.0) | 2.15.1 | 0,4 % (39e) | non | non : on signe en HS256 avec un secret, sans `PyJWK` ni `PyJWKClient` | PR Dependabot normale |
+| 6 | CVE-2026-54283, limites de `request.form()` ignorées en `x-www-form-urlencoded` | starlette (1.3.1) | 1.10.0 | 0,4 % (38e) | non | non : l'API ne lit que du JSON, aucun `Form` | PR Dependabot normale |
 | 7 | CVE-2026-69247, oracle de Bleichenbacher sur PKCS#7 EnvelopedData | cryptography (50.0.0) | 50.0.2 | 0,2 % (12e) | non | non : pas de PKCS#7 dans le code | PR Dependabot normale |
 
-Le classement ne suit pas le score CVSS. La faille Starlette est au KEV et son EPSS est très haut : elle passe devant tout le reste, même avec une atténuation en place. À l'inverse, celle de cryptography a l'EPSS le plus haut après elle, mais notre code n'appelle pas la partie touchée.
+Le classement ne suit pas le score CVSS. La faille Starlette est au KEV avec un EPSS de 74 % : elle passe devant tout, même atténuée. Toutes les autres sont sous le seuil de 10 %, donc l'atteignabilité départage : h11 est appelé à chaque requête et passe devant cryptography, qui a l'EPSS le plus haut des six mais dont notre code n'appelle pas la partie touchée. À atteignabilité égale, l'EPSS ordonne.
 
 ### Dépendances en retard
 
