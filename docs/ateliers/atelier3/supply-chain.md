@@ -1,6 +1,6 @@
 # Atelier 3, étape 1 : environnements et supply chain
 
-Version du 2026-11-25. On suit le chemin réel du code de ToutBet', du clavier jusqu'à la production, en incluant l'agent qui a écrit la plus grande partie du code. Pour chaque passage on note qui peut modifier quoi, et le contrôle qui l'en empêche ou le détecte.
+Version du 2026-11-25, mise à jour le 2026-12-02. On suit le chemin réel du code de ToutBet', du clavier jusqu'à la production, en incluant l'agent qui a écrit la plus grande partie du code. Pour chaque passage on note qui peut modifier quoi, et le contrôle qui l'en empêche ou le détecte.
 
 ## 1. Schéma
 
@@ -103,8 +103,8 @@ Comment le code a vraiment été produit :
 
 | TB | Entre | Ce qui passe | Contrôles au franchissement |
 |---|---|---|---|
-| TB-SC1 | portable et API Anthropic | specs, code, sorties de commandes, tout le contexte de l'agent | dépôt public et sans donnée réelle, secrets hors du dépôt, `.env` limité à des secrets de dev générés ; prévu : interdire à l'agent de lire `.env` |
-| TB-SC2 | agent et serveurs MCP | appels d'outils dans un sens, texte non fiable dans l'autre | outils intégrés seulement pour ce projet, permissions demandées par la CLI ; prévu : liste blanche MCP par projet (§5) |
+| TB-SC1 | portable et API Anthropic | specs, code, sorties de commandes, tout le contexte de l'agent | dépôt public et sans donnée réelle, secrets hors du dépôt, `.env` limité à des secrets de dev générés, lecture de `.env` refusée à l'agent par `.claude/settings.json` |
+| TB-SC2 | agent et serveurs MCP | appels d'outils dans un sens, texte non fiable dans l'autre | outils intégrés seulement pour ce projet, permissions demandées par la CLI, `.mcp.json` versionné et vide (§5) ; prévu : `--strict-mcp-config` imposé à chaque lancement |
 | TB-SC3 | portables et GitHub | commits, branches | compte GitHub avec 2FA, `Signed-off-by` et co-auteur, revue avant commit ; prévu : commits signés, protection de `main` |
 | TB-SC4 | portables et CI vers les registres publics | code tiers qui entre dans le build et les tests | `uv.lock` avec hash et `--locked`, images par digest, actions par SHA, version de Playwright figée |
 | TB-SC5 | contributions non relues (PR, fork, Dependabot) et `main` | code qui n'a pas encore été relu | déclencheur `pull_request` seulement, jeton en lecture seule, aucun secret dans la CI, CI complète sur chaque PR ; prévu : checks obligatoires et revue requise |
@@ -126,8 +126,8 @@ Même grille STRIDE que `specs/threats.md`. Le statut dit si le contrôle princi
 | T-SC07 | Altération | Fichier de contexte piégé (`CLAUDE.md`, skill, spec, README d'une dépendance) ou réponse d'outil MCP qui glisse des consignes à l'agent (injection indirecte) | Claude Code, contexte | Contexte de génération limité aux `specs/` versionnées et relues (P1 sans MCP ni doc externe), prompts versionnés, revue humaine de chaque diff, l'agent ne pousse jamais. Prévu : `CLAUDE.md` et skills relus comme du code, liste blanche MCP | En place / prévu |
 | T-SC08 | Divulgation | L'agent écrit un secret dans un fichier commité (valeur de `.env` recopiée dans un test ou un doc) | dépôt | Consignes des prompts (`git add <chemins>`, jamais `-A`), revue du diff, gitleaks en CI, secrets de dev seulement sur le poste | En place |
 | T-SC09 | Altération | L'agent affaiblit un test pour faire passer la CI (`skip`, assertion retirée, limite relevée) | `tests/` | Revue humaine des diffs de tests, chaque menace reliée à ses tests dans le `README.md`, étape de la CI qui échoue si `test_pg_grants.py` est ignoré au lieu de passer. Prévu : `CODEOWNERS` sur `tests/` et `.github/` avec revue obligatoire | En place / prévu |
-| T-SC10 | Divulgation | Données envoyées à l'API Anthropic avec le contexte (secret lu dans `.env`, sortie de commande) | Claude Code vers API | Dépôt public, aucune donnée réelle, `.env` local avec des secrets de dev jetables. Prévu : règle `deny` sur `Read(./.env)` dans les permissions Claude Code du projet | Prévu |
-| T-SC11 | Élévation | Agentivité excessive : l'agent a aussi des outils personnels (messagerie, cloud, tickets) et peut agir ou exfiltrer si une injection le pousse | configuration MCP du poste | Permissions demandées par la CLI avant chaque outil non autorisé. Prévu : liste blanche MCP par projet (§5) | Prévu |
+| T-SC10 | Divulgation | Données envoyées à l'API Anthropic avec le contexte (secret lu dans `.env`, sortie de commande) | Claude Code vers API | Dépôt public, aucune donnée réelle, `.env` local avec des secrets de dev jetables, règles `deny` versionnées dans `.claude/settings.json` (`Read(./.env)`, `Read(./secrets/**)`, `Bash(cat .env:*)`). Une règle Bash se contourne (`head .env`), la confirmation demandée par la CLI reste le vrai garde-fou | En place |
+| T-SC11 | Élévation | Agentivité excessive : l'agent a aussi des outils personnels (messagerie, cloud, tickets) et peut agir ou exfiltrer si une injection le pousse | configuration MCP du poste | Permissions demandées par la CLI avant chaque outil non autorisé, `.mcp.json` vide versionné, `enableAllProjectMcpServers: false`, `git push` refusé à l'agent. Prévu : lancer l'agent avec `--strict-mcp-config` pour ignorer les serveurs du poste (§5) | En place / prévu |
 | T-SC12 | Altération | Fausse PR Dependabot (branche `dependabot/...`, auteur imité) ou vraie PR vers une version piégée | PR sur `main` | Pas de fusion automatique, CI complète, vérifier l'auteur `dependabot[bot]` et le diff de `uv.lock` (source, hash), `cooldown` de 7 jours. Prévu : checks requis et revue obligatoire sur `main` | En place / prévu |
 | T-SC13 | Altération | Image modifiée entre la CI et le déploiement (registre compromis, tag écrasé) | registre, cible | Prévu : image construite seulement en CI, poussée et déployée par digest, signature cosign sans clé (OIDC) et attestation de provenance (`actions/attest-build-provenance`), vérification avant déploiement, tags immuables dans le registre | Prévu |
 | T-SC14 | Usurpation | Vol du jeton Semgrep : lecture de la liste de nos failles, envoi de faux résultats | poste, Semgrep Cloud | Jeton créé par `semgrep login` et gardé sur le poste, jamais dans le dépôt ni dans la CI, CI en Semgrep OSS sans jeton (`semgrep scan --metrics=off`), révocation dans l'interface Semgrep | En place |
@@ -153,16 +153,16 @@ Un point qui ne mérite pas sa propre ligne : les packs publics `p/...` sont té
 | CP | Où | Contrôle | Statut |
 |---|---|---|---|
 | CP1 | agent | Revue humaine de chaque diff avant commit, prompts et contexte versionnés dans `docs/prompts.md`, contexte de génération limité aux specs | En place |
-| CP2 | agent et outils | Permissions demandées par la CLI avant shell, écriture ou outil MCP. Prévu : liste blanche MCP par projet | En place / prévu |
+| CP2 | agent et outils | Permissions demandées par la CLI avant shell, écriture ou outil MCP, `.claude/settings.json` et `.mcp.json` versionnés. Prévu : `--strict-mcp-config` | En place / prévu |
 | CP3 | dépendances Python | `uv.lock` avec hash, `uv sync --locked` dans le `Dockerfile` et la CI, `uv lock --check` en CI | En place |
 | CP4 | commits | `Signed-off-by`, hook co-auteur, 2FA. Prévu : commits signés, protection de `main` | En place / prévu |
 | CP5 | workflow CI | Actions par SHA, `permissions: contents: read`, `persist-credentials: false`, pas de `pull_request_target`, timeouts, `concurrency` | En place |
 | CP6 | images | Digest sha256 dans le `Dockerfile`, le compose et la CI | En place |
-| CP7 | mises à jour | Dependabot hebdomadaire, groupé, 7 jours d'attente, passage par PR et CI | En place (actif au premier push) |
+| CP7 | mises à jour | Dependabot hebdomadaire, groupé, 7 jours d'attente, passage par PR et CI | En place : a ouvert ses deux premières PR le 2026-11-25 (#1 `setup-uv`, #2 image `uv`), CI verte sur les deux |
 | CP8 | SAST | Semgrep OSS : 7 packs de l'atelier 2, `p/github-actions` et nos règles maison, échec à la première alerte | En place |
 | CP9 | secrets dans Git | gitleaks sur tout l'historique, `--redact` | En place |
 | CP10 | tests | Unitaires, abus, E2E Playwright, suite complète sur PostgreSQL avec le rôle restreint | En place |
-| CP11 | SCA et SBOM | Semgrep Supply Chain | Étape 2, à faire |
+| CP11 | SCA, licences et SBOM | Semgrep Supply Chain (`semgrep ci --supply-chain`), contre-vérification `pip-audit` (OSV), SBOM CycloneDX, échec de la CI si une dépendance de production est sous GPL ou AGPL (voir `sca.md`) | En place |
 | CP12 | fusion sur `main` | Protection de branche, checks requis, revue, `CODEOWNERS` | Prévu (réglage GitHub) |
 | CP13 | image livrée | Build en CI, signature et attestation, vérification par digest avant déploiement | Prévu |
 | CP14 | secrets d'exécution | Coffre et OIDC, secrets lus en fichiers dans `/run/secrets` (voir `secrets.md`) | Lecture en fichiers en place, coffre prévu |
@@ -191,9 +191,10 @@ Pourquoi c'est un risque :
 - **Agentivité excessive.** L'agent dispose d'outils dont la tâche n'a pas besoin. Un outil cloud peut créer ou supprimer des machines, un outil de messagerie peut envoyer des messages en notre nom. Une injection réussie hérite de tous ces droits.
 - **Exfiltration par un outil.** Un outil qui écrit vers l'extérieur (envoyer un mail, créer un ticket, écrire dans un document partagé) suffit pour sortir le contenu de `.env` ou du code, sans aucune requête réseau suspecte côté poste.
 
-Contrôle proposé :
+Contrôles, appliqués le 2026-12-02 :
 
-- **Liste blanche MCP par projet.** Un `.mcp.json` versionné dans le dépôt qui ne déclare que les serveurs utiles au projet (ici aucun), Claude Code lancé sur ce dépôt avec `--strict-mcp-config` pour ignorer les serveurs configurés au niveau de l'utilisateur, et des règles `deny` sur les outils MCP sensibles dans les réglages du projet. La liste est relue en PR comme le reste.
-- **Permissions demandées par la CLI.** Chaque appel d'outil qui n'est pas autorisé d'avance (commande shell, écriture, outil MCP) demande une confirmation. On garde ce mode sur ce dépôt, on ne pré-autorise que des commandes en lecture ou les commandes de test, et on refuse la lecture de `.env`.
+- **Liste blanche MCP par projet.** `.mcp.json` est versionné et ne déclare aucun serveur, car le projet n'en a pas besoin. `.claude/settings.json` met `enableAllProjectMcpServers` à `false` : un serveur ajouté plus tard dans `.mcp.json` devra être approuvé à la main, et l'ajout sera relu en PR comme le reste.
+- **Règles `deny` du projet.** Toujours dans `.claude/settings.json` : lecture de `.env`, `.env.local`, `.env.production` et `secrets/**` refusée, `cat .env` refusé, `git push` refusé (l'agent ne pousse jamais, c'est désormais écrit et pas seulement une habitude).
+- **Permissions demandées par la CLI.** Chaque appel d'outil qui n'est pas autorisé d'avance (commande shell, écriture, outil MCP) demande une confirmation. On ne pré-autorise rien dans le fichier du projet.
 
-Ces deux mesures ne sont pas encore appliquées dans le dépôt : statut prévu dans le tableau (T-SC07, T-SC10, T-SC11).
+Limites : une règle `deny` sur Bash se contourne avec une autre commande (`head .env`), c'est la confirmation demandée par la CLI qui l'arrête. Et les serveurs MCP configurés au niveau de l'utilisateur restent chargés tant que l'agent n'est pas lancé avec `--strict-mcp-config --mcp-config .mcp.json`. Ce drapeau ne se met pas dans un fichier, il reste prévu (T-SC11).
